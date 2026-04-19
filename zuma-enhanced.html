@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>祖玛游戏 - 物理优化版</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #000; min-height: 100vh; display: flex; justify-content: center; align-items: center; font-family: 'Arial', sans-serif; overflow: hidden; }
+        #game-container { position: relative; }
+        #game-canvas { border: 4px solid #4a5568; border-radius: 8px; }
+        
+        #loading-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.95); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 200; }
+        .loading-text { color: #ffd700; font-size: 32px; margin-bottom: 30px; }
+        .loading-bar-container { width: 300px; height: 20px; background: #333; border-radius: 10px; overflow: hidden; }
+        .loading-bar { height: 100%; background: linear-gradient(90deg, #ffd700, #ff8c00); width: 0%; transition: width 0.3s ease; }
+        .loading-status { color: #888; font-size: 14px; margin-top: 15px; }
+        
+        #start-screen, #game-over-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.85); display: none; flex-direction: column; justify-content: center; align-items: center; pointer-events: auto; z-index: 100; }
+        #start-screen { display: flex; }
+        .game-title { font-size: 72px; font-weight: bold; background: linear-gradient(45deg, #ffd700, #ff8c00, #ff4500); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; text-shadow: 0 4px 8px rgba(0, 0, 0, 0.3); margin-bottom: 40px; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+        .start-btn, .restart-btn { padding: 20px 60px; font-size: 28px; font-weight: bold; color: #fff; background: linear-gradient(45deg, #ff6b6b, #ee5a24); border: none; border-radius: 50px; cursor: pointer; transition: all 0.3s ease; box-shadow: 0 6px 20px rgba(238, 90, 36, 0.4); }
+        .start-btn:hover, .restart-btn:hover { transform: translateY(-3px); box-shadow: 0 8px 30px rgba(238, 90, 36, 0.6); }
+        .stats-container { background: rgba(255, 255, 255, 0.1); border-radius: 15px; padding: 30px 50px; margin: 20px 0; text-align: center; }
+        .stat-item { color: #fff; font-size: 22px; margin: 15px 0; }
+        .stat-value { color: #ffd700; font-weight: bold; font-size: 26px; }
+        .new-record { color: #ff4757; font-size: 36px; font-weight: bold; animation: bounce 0.5s infinite; margin: 20px 0; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        .instructions { color: #a0a0a0; font-size: 16px; margin-top: 30px; text-align: center; line-height: 1.8; }
+        .powerup-info { display: flex; gap: 40px; margin-top: 20px; }
+        .powerup-item { display: flex; align-items: center; gap: 10px; color: #a0a0a0; font-size: 14px; }
+        .powerup-icon { width: 30px; height: 30px; border-radius: 50%; }
+        .bomb-icon { background: linear-gradient(45deg, #ffd700, #ff8c00); box-shadow: 0 0 15px rgba(255, 215, 0, 0.6); }
+        .ice-icon { background: linear-gradient(45deg, #00d2ff, #3a7bd5); box-shadow: 0 0 15px rgba(0, 210, 255, 0.6); }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="game-canvas" width="1000" height="700"></canvas>
+        
+        <div id="loading-screen">
+            <div class="loading-text">🎮 资源加载中...</div>
+            <div class="loading-bar-container">
+                <div class="loading-bar" id="loading-bar"></div>
+            </div>
+            <div class="loading-status" id="loading-status">准备中...</div>
+        </div>
+        
+        <div id="start-screen">
+            <h1 class="game-title">祖玛游戏</h1>
+            <button class="start-btn" id="start-btn">开始游戏</button>
+            <div class="instructions">
+                <p>🖱️ 移动鼠标瞄准，点击发射彩球</p>
+                <p>🎯 三个或更多同色球相连即可消除</p>
+                <p>⚡ 防止球链到达终点！</p>
+                <div class="powerup-info">
+                    <div class="powerup-item"><div class="powerup-icon bomb-icon"></div><span>炸弹球 (10%) - 范围爆炸</span></div>
+                    <div class="powerup-item"><div class="powerup-icon ice-icon"></div><span>冰冻球 (15%) - 冻结时间</span></div>
+                </div>
+            </div>
+        </div>
+        
+        <div id="game-over-screen">
+            <h1 class="game-title" id="game-over-title">游戏结束</h1>
+            <div class="new-record hidden" id="new-record-text">🎉 新纪录！🎉</div>
+            <div class="stats-container">
+                <div class="stat-item">最终得分: <span class="stat-value" id="final-score">0</span></div>
+                <div class="stat-item">消除球数: <span class="stat-value" id="balls-cleared">0</span></div>
+                <div class="stat-item">使用道具: <span class="stat-value" id="powerups-used">0</span></div>
+                <div class="stat-item">最高连击: <span class="stat-value" id="max-combo">0</span></div>
+            </div>
+            <button class="restart-btn" id="restart-btn">再玩一次</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const loadingScreen = document.getElementById('loading-screen');
+        const loadingBar = document.getElementById('loading-bar');
+        const loadingStatus = document.getElementById('loading-status');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+
+        const CONFIG = {
+            BALL_RADIUS: 20,
+            BALL_DIAMETER: 40,
+            TRACK_SPEED: 0.15,
+            SHOOT_SPEED: 15,
+            FROG_ROTATION_SPEED: 0.25,
+            COMBO_TIMEOUT: 2000,
+            COLORS: ['#e74c3c', '#2ecc71', '#3498db', '#f1c40f'],
+            COLOR_NAMES: ['red', 'green', 'blue', 'yellow'],
+            BOMB_CHANCE: 0.10,
+            ICE_CHANCE: 0.15,
+            BOMB_RADIUS: 80,
+            BOMB_SCORE: 15,
+            ICE_DURATION: 5000,
+            ICE_SHOTS: 3,
+            ELIMINATE_ANIMATION_DURATION: 300,
+            INSERT_ANIMATION_DURATION: 200,
+            MAX_ITERATIONS: 100,
+            SPAWN_INTERVAL: 1500,
+        };
+
+        const ASSETS = {
+            bg: null,
+            frog: null,
+            statue: null,
+            balls: {},
+            ballBomb: null,
+            ballIce: null,
+        };
+
+        const ASSET_URLS = {
+            bg: 'https://picsum.photos/seed/zumabg/1000/700?grayscale&blur=2',
+            frog: 'https://placehold.co/120x120/22c55e/ffffff?text=FROG',
+            statue: 'https://placehold.co/60x60/8B4513/ffffff?text=SKULL',
+            ball_red: 'https://placehold.co/40x40/e74c3c/ffffff?text=R',
+            ball_green: 'https://placehold.co/40x40/2ecc71/ffffff?text=G',
+            ball_blue: 'https://placehold.co/40x40/3498db/ffffff?text=B',
+            ball_yellow: 'https://placehold.co/40x40/f1c40f/000000?text=Y',
+            ball_bomb: 'https://placehold.co/40x40/ffd700/000000?text=💣',
+            ball_ice: 'https://placehold.co/40x40/00d2ff/ffffff?text=❄️',
+        };
+
+        let gameState = {
+            isRunning: false,
+            isPaused: false,
+            score: 0,
+            highScore: parseInt(localStorage.getItem('zumaHighScore')) || 0,
+            ballsCleared: 0,
+            powerupsUsed: 0,
+            combo: 0,
+            maxCombo: 0,
+            lastEliminateTime: 0,
+            isFrozen: false,
+            freezeEndTime: 0,
+            freezeShotsLeft: 0,
+            frog: null,
+            ballChain: null,
+            fireballs: [],
+            particles: [],
+            floatingTexts: [],
+            mouseX: 0,
+            mouseY: 0,
+            targetAngle: 0,
+            currentAngle: 0,
+            won: false,
+            finished: false,
+            spawnTimer: 0,
+            lastSpawnTime: 0,
+        };
+
+        const TRACK_POINTS = [];
+
+        function pregenerateTrackPoints() {
+            TRACK_POINTS.length = 0;
+            let iterations = 0;
+            for (let percent = -10; percent < 200; percent += 0.05) {
+                iterations++;
+                if (iterations > CONFIG.MAX_ITERATIONS * 20) break;
+                const pos = getTrackPosition(percent);
+                if (pos) {
+                    TRACK_POINTS.push({ percent, x: pos.x, y: pos.y });
+                }
+            }
+        }
+
+        function getTrackPosition(percent) {
+            if (percent < 25) return getLineXYatPercent({ x: 820, y: -50 }, { x: 810, y: 335 }, percent / 24);
+            if (percent < 75) return getCircleXYatPercent(490, 350, 320, (percent - 25) / 50, true);
+            if (percent < 115) return getCircleXYatPercent(440, 350, 270, (percent - 75) / 40, false);
+            if (percent < 145) return getCircleXYatPercent(480, 350, 230, (percent - 115) / 30, true);
+            if (percent < 171) return getCircleXYatPercent(450, 350, 200, (percent - 145) / 26, false);
+            if (percent < 191) return getCircleXYatPercent(480, 350, 170, (percent - 171) / 20, true);
+            return null;
+        }
+
+        function getLineXYatPercent(startPt, endPt, percent) {
+            return { x: startPt.x + (endPt.x - startPt.x) * percent, y: startPt.y + (endPt.y - startPt.y) * percent };
+        }
+
+        function getCircleXYatPercent(cx, cy, r, percent, clockwise) {
+            const angle = Math.PI * percent * (clockwise ? 1 : -1);
+            return { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r };
+        }
+
+        function getTrackPositionCached(percent) {
+            let bestIdx = 0;
+            let bestDiff = Infinity;
+            let iterations = 0;
+            
+            for (let i = 0; i < TRACK_POINTS.length; i++) {
+                iterations++;
+                if (iterations > CONFIG.MAX_ITERATIONS) break;
+                
+                const diff = Math.abs(TRACK_POINTS[i].percent - percent);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    bestIdx = i;
+                }
+            }
+            
+            if (bestIdx < TRACK_POINTS.length - 1) {
+                const p1 = TRACK_POINTS[bestIdx];
+                const p2 = TRACK_POINTS[bestIdx + 1];
+                if (percent >= p1.percent && percent <= p2.percent) {
+                    const t = p2.percent !== p1.percent ? (percent - p1.percent) / (p2.percent - p1.percent) : 0;
+                    return {
+                        x: p1.x + (p2.x - p1.x) * t,
+                        y: p1.y + (p2.y - p1.y) * t
+                    };
+                }
+            }
+            
+            return TRACK_POINTS[bestIdx] || getTrackPosition(percent);
+        }
+
+        async function loadAssets() {
+            const totalAssets = Object.keys(ASSET_URLS).length;
+            let loadedAssets = 0;
+
+            function updateProgress(status) {
+                loadedAssets++;
+                const progress = (loadedAssets / totalAssets) * 100;
+                loadingBar.style.width = `${progress}%`;
+                loadingStatus.textContent = status;
+            }
+
+            async function loadImage(url, name) {
+                return new Promise((resolve, reject) => {
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    img.onload = () => {
+                        updateProgress(`已加载: ${name}`);
+                        resolve(img);
+                    };
+                    img.onerror = () => {
+                        console.warn(`Failed to load: ${name}, using fallback`);
+                        updateProgress(`使用备用: ${name}`);
+                        resolve(createFallbackImage(name));
+                    };
+                    img.src = url;
+                });
+            }
+
+            ASSETS.bg = await loadImage(ASSET_URLS.bg, '背景');
+            ASSETS.frog = await loadImage(ASSET_URLS.frog, '青蛙');
+            ASSETS.statue = await loadImage(ASSET_URLS.statue, '神像');
+            
+            for (const name of CONFIG.COLOR_NAMES) {
+                ASSETS.balls[name] = await loadImage(ASSET_URLS[`ball_${name}`], `彩球-${name}`);
+            }
+            
+            ASSETS.ballBomb = await loadImage(ASSET_URLS.ball_bomb, '炸弹球');
+            ASSETS.ballIce = await loadImage(ASSET_URLS.ball_ice, '冰冻球');
+
+            setTimeout(() => {
+                loadingScreen.style.display = 'none';
+            }, 500);
+        }
+
+        function createFallbackImage(name) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 40;
+            canvas.height = 40;
+            const ctx = canvas.getContext('2d');
+
+            if (name.includes('red')) {
+                ctx.fillStyle = '#e74c3c';
+            } else if (name.includes('green')) {
+                ctx.fillStyle = '#2ecc71';
+            } else if (name.includes('blue')) {
+                ctx.fillStyle = '#3498db';
+            } else if (name.includes('yellow')) {
+                ctx.fillStyle = '#f1c40f';
+            } else if (name.includes('bomb')) {
+                ctx.fillStyle = '#ffd700';
+            } else if (name.includes('ice')) {
+                ctx.fillStyle = '#00d2ff';
+            } else if (name.includes('青蛙') || name.includes('frog')) {
+                canvas.width = 120;
+                canvas.height = 120;
+                const gradient = ctx.createRadialGradient(60, 50, 0, 60, 60, 60);
+                gradient.addColorStop(0, '#4ade80');
+                gradient.addColorStop(0.5, '#22c55e');
+                gradient.addColorStop(1, '#15803d');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(60, 60, 55, 0, Math.PI * 2);
+                ctx.fill();
+                return canvas;
+            } else if (name.includes('神像') || name.includes('statue') || name.includes('skull')) {
+                canvas.width = 60;
+                canvas.height = 60;
+                ctx.fillStyle = '#8B4513';
+                ctx.beginPath();
+                ctx.arc(30, 30, 25, 0, Math.PI * 2);
+                ctx.fill();
+                return canvas;
+            } else if (name.includes('背景') || name.includes('bg')) {
+                canvas.width = 1000;
+                canvas.height = 700;
+                const bgGradient = ctx.createLinearGradient(0, 0, 1000, 700);
+                bgGradient.addColorStop(0, '#1a1a2e');
+                bgGradient.addColorStop(1, '#16213e');
+                ctx.fillStyle = bgGradient;
+                ctx.fillRect(0, 0, 1000, 700);
+                return canvas;
+            } else {
+                ctx.fillStyle = '#666';
+            }
+
+            ctx.beginPath();
+            ctx.arc(20, 20, 18, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.beginPath();
+            ctx.arc(15, 15, 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            return canvas;
+        }
+
+        class Ball {
+            constructor(options) {
+                this.id = options.id || 0;
+                this.percent = options.percent || 0;
+                this.color = options.color || CONFIG.COLORS[0];
+                this.colorName = options.colorName || CONFIG.COLOR_NAMES[0];
+                this.pos = { x: 0, y: 0 };
+                this.radius = CONFIG.BALL_RADIUS;
+                this.isPowerup = options.isPowerup || false;
+                this.powerupType = options.powerupType || null;
+                this.isAnimating = false;
+                this.animationType = null;
+                this.animationStartTime = 0;
+                this.insertAnimationProgress = 0;
+                this.toBeRemoved = false;
+                this.updatePosition();
+            }
+
+            updatePosition() {
+                const pos = getTrackPositionCached(this.percent);
+                if (pos) {
+                    this.pos = pos;
+                }
+            }
+
+            update(timestamp) {
+                if (this.isAnimating && this.animationType === 'insert') {
+                    const elapsed = timestamp - this.animationStartTime;
+                    this.insertAnimationProgress = Math.min(elapsed / CONFIG.INSERT_ANIMATION_DURATION, 1);
+                    if (this.insertAnimationProgress >= 1) {
+                        this.isAnimating = false;
+                        this.animationType = null;
+                    }
+                }
+                this.updatePosition();
+            }
+
+            draw(ctx, timestamp) {
+                ctx.save();
+                ctx.translate(this.pos.x, this.pos.y);
+
+                let scale = 1;
+                let alpha = 1;
+
+                if (this.isAnimating && this.animationType === 'insert') {
+                    scale = 1 + 0.15 * Math.sin(this.insertAnimationProgress * Math.PI * 2);
+                }
+
+                if (this.isAnimating && this.animationType === 'eliminate') {
+                    const progress = Math.min((timestamp - this.animationStartTime) / CONFIG.ELIMINATE_ANIMATION_DURATION, 1);
+                    scale = 1 - progress;
+                    alpha = 1 - progress;
+                }
+
+                ctx.globalAlpha = alpha;
+                ctx.scale(scale, scale);
+
+                this.drawBall(ctx, timestamp);
+
+                ctx.restore();
+            }
+
+            drawBall(ctx, timestamp) {
+                let img;
+                if (this.isPowerup) {
+                    img = this.powerupType === 'bomb' ? ASSETS.ballBomb : ASSETS.ballIce;
+                } else {
+                    img = ASSETS.balls[this.colorName];
+                }
+
+                if (img && img.width > 0) {
+                    ctx.drawImage(img, -this.radius, -this.radius, this.radius * 2, this.radius * 2);
+                } else {
+                    const gradient = ctx.createRadialGradient(-5, -5, 0, 0, 0, this.radius);
+                    if (this.isPowerup) {
+                        if (this.powerupType === 'bomb') {
+                            gradient.addColorStop(0, '#fff7ae');
+                            gradient.addColorStop(0.3, '#ffd700');
+                            gradient.addColorStop(0.7, '#ff8c00');
+                            gradient.addColorStop(1, '#ff4500');
+                        } else {
+                            gradient.addColorStop(0, '#ffffff');
+                            gradient.addColorStop(0.3, '#00d2ff');
+                            gradient.addColorStop(0.7, '#3a7bd5');
+                            gradient.addColorStop(1, '#0066cc');
+                        }
+                    } else {
+                        gradient.addColorStop(0, lightenColor(this.color, 40));
+                        gradient.addColorStop(0.5, this.color);
+                        gradient.addColorStop(1, darkenColor(this.color, 30));
+                    }
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = gradient;
+                    ctx.fill();
+                }
+
+                if (this.isPowerup) {
+                    this.drawPowerupEffect(ctx, timestamp);
+                }
+            }
+
+            drawPowerupEffect(ctx, timestamp) {
+                if (this.powerupType === 'bomb') {
+                    const pulse = (Math.sin(timestamp * 0.005) + 1) * 0.5;
+                    const auraRadius = this.radius + 8 + pulse * 6;
+                    const auraGradient = ctx.createRadialGradient(0, 0, this.radius, 0, 0, auraRadius);
+                    auraGradient.addColorStop(0, `rgba(255, 140, 0, ${0.5 * (1 - pulse)})`);
+                    auraGradient.addColorStop(1, 'rgba(255, 69, 0, 0)');
+                    ctx.beginPath();
+                    ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
+                    ctx.fillStyle = auraGradient;
+                    ctx.fill();
+                } else {
+                    for (let i = 0; i < 6; i++) {
+                        const offset = (timestamp * 0.001 + i * 0.2) % 1;
+                        const angle = (i * Math.PI / 3 + timestamp * 0.001) % (Math.PI * 2);
+                        const dist = this.radius * (0.3 + offset * 0.7);
+                        ctx.beginPath();
+                        ctx.arc(
+                            Math.cos(angle) * dist,
+                            Math.sin(angle) * dist - offset * 12,
+                            2 * (1 - offset),
+                            0,
+                            Math.PI * 2
+                        );
+                        ctx.fillStyle = `rgba(200, 230, 255, ${0.7 * (1 - offset)})`;
+                        ctx.fill();
+                    }
+                }
+            }
+
+            startEliminateAnimation(timestamp) {
+                this.isAnimating = true;
+                this.animationType = 'eliminate';
+                this.animationStartTime = timestamp;
+                this.toBeRemoved = true;
+            }
+
+            startInsertAnimation(timestamp) {
+                this.isAnimating = true;
+                this.animationType = 'insert';
+                this.animationStartTime = timestamp;
+                this.insertAnimationProgress = 0;
+            }
+        }
+
+        class BallChain {
+            constructor() {
+                this.balls = [];
+                this.nextId = 0;
+            }
+
+            get length() {
+                return this.balls.length;
+            }
+
+            get front() {
+                return this.balls[0];
+            }
+
+            get back() {
+                return this.balls[this.balls.length - 1];
+            }
+
+            addToFront(ball) {
+                this.balls.unshift(ball);
+            }
+
+            insertAt(index, ball) {
+                if (index < 0 || index > this.balls.length) return false;
+                this.balls.splice(index, 0, ball);
+                return true;
+            }
+
+            removeAt(index) {
+                if (index < 0 || index >= this.balls.length) return null;
+                return this.balls.splice(index, 1)[0];
+            }
+
+            getBallAt(index) {
+                return this.balls[index];
+            }
+
+            indexOf(ball) {
+                return this.balls.indexOf(ball);
+            }
+
+            update(timestamp) {
+                if (gameState.isFrozen) {
+                    let iterations = 0;
+                    for (let i = 0; i < this.balls.length; i++) {
+                        iterations++;
+                        if (iterations > CONFIG.MAX_ITERATIONS) break;
+                        this.balls[i].update(timestamp);
+                    }
+                    return;
+                }
+
+                if (this.balls.length === 0) return;
+
+                const frontBall = this.balls[0];
+                frontBall.percent += CONFIG.TRACK_SPEED;
+                frontBall.update(timestamp);
+
+                let iterations = 0;
+                for (let i = 1; i < this.balls.length; i++) {
+                    iterations++;
+                    if (iterations > CONFIG.MAX_ITERATIONS) {
+                        console.warn('BallChain.update: Max iterations reached');
+                        break;
+                    }
+
+                    const currentBall = this.balls[i];
+                    const prevBall = this.balls[i - 1];
+
+                    const currentPos = getTrackPositionCached(currentBall.percent);
+                    const prevPos = getTrackPositionCached(prevBall.percent);
+
+                    if (!currentPos || !prevPos) {
+                        currentBall.update(timestamp);
+                        continue;
+                    }
+
+                    const dist = distance(currentPos.x, currentPos.y, prevPos.x, prevPos.y);
+                    const targetDist = CONFIG.BALL_DIAMETER;
+                    const tolerance = 1;
+
+                    if (dist < targetDist - tolerance) {
+                        let step = 0.005;
+                        let newPercent = currentBall.percent;
+                        let safetyCount = 0;
+                        while (safetyCount < CONFIG.MAX_ITERATIONS) {
+                            safetyCount++;
+                            const testPercent = newPercent - step;
+                            const testPos = getTrackPositionCached(testPercent);
+                            if (!testPos) break;
+                            const testDist = distance(testPos.x, testPos.y, prevPos.x, prevPos.y);
+                            if (testDist >= targetDist) {
+                                newPercent = testPercent;
+                                break;
+                            }
+                            newPercent = testPercent;
+                        }
+                        currentBall.percent = newPercent;
+                    } else if (dist > targetDist + tolerance) {
+                        let step = 0.005;
+                        let newPercent = currentBall.percent;
+                        let safetyCount = 0;
+                        while (safetyCount < CONFIG.MAX_ITERATIONS) {
+                            safetyCount++;
+                            const testPercent = newPercent + step;
+                            const testPos = getTrackPositionCached(testPercent);
+                            if (!testPos) break;
+                            const testDist = distance(testPos.x, testPos.y, prevPos.x, prevPos.y);
+                            if (testDist <= targetDist) {
+                                newPercent = testPercent;
+                                break;
+                            }
+                            newPercent = testPercent;
+                        }
+                        currentBall.percent = newPercent;
+                    }
+
+                    currentBall.update(timestamp);
+                }
+
+                if (this.back && this.back.percent >= 191) {
+                    endGame();
+                }
+            }
+
+            enforceSpacing() {
+                if (this.balls.length <= 1) return;
+
+                let iterations = 0;
+                for (let pass = 0; pass < 3; pass++) {
+                    for (let i = 1; i < this.balls.length; i++) {
+                        iterations++;
+                        if (iterations > CONFIG.MAX_ITERATIONS) {
+                            console.warn('BallChain.enforceSpacing: Max iterations reached');
+                            return;
+                        }
+
+                        const currentBall = this.balls[i];
+                        const prevBall = this.balls[i - 1];
+                        
+                        const currentPos = getTrackPositionCached(currentBall.percent);
+                        const prevPos = getTrackPositionCached(prevBall.percent);
+
+                        if (!currentPos || !prevPos) continue;
+
+                        const dist = distance(currentPos.x, currentPos.y, prevPos.x, prevPos.y);
+                        const targetDist = CONFIG.BALL_DIAMETER;
+
+                        if (dist < targetDist - 2) {
+                            currentBall.percent = prevBall.percent - 0.8;
+                        }
+                    }
+                }
+            }
+
+            draw(ctx, timestamp) {
+                let iterations = 0;
+                for (let i = 0; i < this.balls.length; i++) {
+                    iterations++;
+                    if (iterations > CONFIG.MAX_ITERATIONS * 2) break;
+                    this.balls[i].draw(ctx, timestamp);
+                }
+            }
+
+            spawnNewBall() {
+                const ballData = generateBallWithPowerup();
+                let frontPercent = 0;
+                if (this.balls.length > 0) {
+                    frontPercent = this.front.percent - 0.8;
+                } else {
+                    frontPercent = 0;
+                }
+
+                const newBall = new Ball({
+                    id: this.nextId++,
+                    percent: frontPercent,
+                    color: ballData.color,
+                    colorName: ballData.colorName,
+                    isPowerup: ballData.isPowerup,
+                    powerupType: ballData.powerupType,
+                });
+
+                this.addToFront(newBall);
+                this.enforceSpacing();
+            }
+        }
+
+        class Fireball {
+            constructor(options) {
+                this.pos = { ...options.pos };
+                this.vel = [...options.vel];
+                this.color = options.color;
+                this.colorName = options.colorName;
+                this.radius = CONFIG.BALL_RADIUS;
+                this.speed = CONFIG.SHOOT_SPEED;
+                this.collided = false;
+                this.isPowerup = options.isPowerup || false;
+                this.powerupType = options.powerupType || null;
+                this.trail = [];
+            }
+
+            update() {
+                this.pos.x += this.vel[0] * this.speed;
+                this.pos.y += this.vel[1] * this.speed;
+                this.trail.unshift({ x: this.pos.x, y: this.pos.y });
+                if (this.trail.length > 8) this.trail.pop();
+            }
+
+            draw(ctx) {
+                for (let i = 0; i < this.trail.length; i++) {
+                    const t = this.trail[i];
+                    const alpha = (1 - i / this.trail.length) * 0.5;
+                    const size = this.radius * (1 - i / this.trail.length * 0.5);
+                    ctx.beginPath();
+                    ctx.arc(t.x, t.y, size, 0, Math.PI * 2);
+                    if (this.isPowerup) {
+                        ctx.fillStyle = this.powerupType === 'bomb' 
+                            ? `rgba(255, 140, 0, ${alpha})`
+                            : `rgba(0, 210, 255, ${alpha})`;
+                    } else {
+                        ctx.fillStyle = this.color.replace(')', `, ${alpha})`).replace('rgb', 'rgba');
+                    }
+                    ctx.fill();
+                }
+
+                ctx.save();
+                ctx.translate(this.pos.x, this.pos.y);
+
+                let img;
+                if (this.isPowerup) {
+                    img = this.powerupType === 'bomb' ? ASSETS.ballBomb : ASSETS.ballIce;
+                } else {
+                    img = ASSETS.balls[this.colorName];
+                }
+
+                if (img && img.width > 0) {
+                    ctx.drawImage(img, -this.radius, -this.radius, this.radius * 2, this.radius * 2);
+                } else {
+                    const gradient = ctx.createRadialGradient(-5, -5, 0, 0, 0, this.radius);
+                    if (this.isPowerup) {
+                        if (this.powerupType === 'bomb') {
+                            gradient.addColorStop(0, '#fff7ae');
+                            gradient.addColorStop(0.3, '#ffd700');
+                            gradient.addColorStop(0.7, '#ff8c00');
+                            gradient.addColorStop(1, '#ff4500');
+                        } else {
+                            gradient.addColorStop(0, '#ffffff');
+                            gradient.addColorStop(0.3, '#00d2ff');
+                            gradient.addColorStop(0.7, '#3a7bd5');
+                            gradient.addColorStop(1, '#0066cc');
+                        }
+                    } else {
+                        gradient.addColorStop(0, lightenColor(this.color, 40));
+                        gradient.addColorStop(0.5, this.color);
+                        gradient.addColorStop(1, darkenColor(this.color, 30));
+                    }
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = gradient;
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+        }
+
+        class Particle {
+            constructor(options) {
+                this.x = options.x;
+                this.y = options.y;
+                this.vx = options.vx || (Math.random() - 0.5) * 8;
+                this.vy = options.vy || (Math.random() - 0.5) * 8;
+                this.color = options.color || '#fff';
+                this.life = 1;
+                this.decay = options.decay || 0.02;
+                this.size = options.size || 4;
+                this.gravity = options.gravity || 0;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += this.gravity;
+                this.life -= this.decay;
+                this.size *= 0.98;
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        class FloatingText {
+            constructor(options) {
+                this.x = options.x;
+                this.y = options.y;
+                this.text = options.text;
+                this.color = options.color || '#ffd700';
+                this.life = 1;
+                this.decay = 0.015;
+                this.vy = -2;
+                this.scale = 1;
+            }
+
+            update() {
+                this.y += this.vy;
+                this.life -= this.decay;
+                if (this.scale > 0.5) this.scale = 1 + (1 - this.life) * 0.5;
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.translate(this.x, this.y);
+                ctx.scale(this.scale, this.scale);
+                ctx.font = 'bold 24px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = this.color;
+                ctx.strokeStyle = '#000';
+                ctx.lineWidth = 3;
+                ctx.strokeText(this.text, 0, 0);
+                ctx.fillText(this.text, 0, 0);
+                ctx.restore();
+            }
+        }
+
+        function lerp(start, end, t) {
+            return start + (end - start) * t;
+        }
+
+        function distance(x1, y1, x2, y2) {
+            return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+        }
+
+        function getRandomColorIndex() {
+            return Math.floor(Math.random() * CONFIG.COLORS.length);
+        }
+
+        function lightenColor(color, percent) {
+            if (color.startsWith('#')) {
+                const num = parseInt(color.replace('#', ''), 16);
+                const amt = Math.round(2.55 * percent);
+                const R = Math.min(255, (num >> 16) + amt);
+                const G = Math.min(255, ((num >> 8) & 0x00FF) + amt);
+                const B = Math.min(255, (num & 0x0000FF) + amt);
+                return `rgb(${R}, ${G}, ${B})`;
+            }
+            return color;
+        }
+
+        function darkenColor(color, percent) {
+            if (color.startsWith('#')) {
+                const num = parseInt(color.replace('#', ''), 16);
+                const amt = Math.round(2.55 * percent);
+                const R = Math.max(0, (num >> 16) - amt);
+                const G = Math.max(0, ((num >> 8) & 0x00FF) - amt);
+                const B = Math.max(0, (num & 0x0000FF) - amt);
+                return `rgb(${R}, ${G}, ${B})`;
+            }
+            return color;
+        }
+
+        function generateBallWithPowerup() {
+            const rand = Math.random();
+            let isPowerup = false;
+            let powerupType = null;
+            const colorIndex = getRandomColorIndex();
+            const color = CONFIG.COLORS[colorIndex];
+            const colorName = CONFIG.COLOR_NAMES[colorIndex];
+
+            if (rand < CONFIG.BOMB_CHANCE) {
+                isPowerup = true;
+                powerupType = 'bomb';
+            } else if (rand < CONFIG.BOMB_CHANCE + CONFIG.ICE_CHANCE) {
+                isPowerup = true;
+                powerupType = 'ice';
+            }
+
+            return { color, colorName, isPowerup, powerupType };
+        }
+
+        function initGame() {
+            gameState = {
+                isRunning: true,
+                isPaused: false,
+                score: 0,
+                highScore: parseInt(localStorage.getItem('zumaHighScore')) || 0,
+                ballsCleared: 0,
+                powerupsUsed: 0,
+                combo: 0,
+                maxCombo: 0,
+                lastEliminateTime: 0,
+                isFrozen: false,
+                freezeEndTime: 0,
+                freezeShotsLeft: 0,
+                frog: {
+                    x: canvas.width / 2,
+                    y: canvas.height / 2,
+                    currentBall: generateBallWithPowerup(),
+                    nextBall: generateBallWithPowerup(),
+                },
+                ballChain: new BallChain(),
+                fireballs: [],
+                particles: [],
+                floatingTexts: [],
+                mouseX: canvas.width / 2,
+                mouseY: 0,
+                targetAngle: 0,
+                currentAngle: 0,
+                won: false,
+                finished: false,
+                spawnTimer: 0,
+                lastSpawnTime: Date.now(),
+            };
+
+            for (let i = 0; i < 10; i++) {
+                gameState.ballChain.spawnNewBall();
+            }
+        }
+
+        function shootFireball(e) {
+            if (!gameState.isRunning || gameState.isPaused || gameState.finished) return;
+            
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            
+            const frog = gameState.frog;
+            const dx = mouseX - frog.x;
+            const dy = mouseY - frog.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            
+            if (dist === 0) return;
+            
+            const vel = [dx / dist, dy / dist];
+            const currentBall = frog.currentBall;
+            
+            gameState.fireballs.push(new Fireball({
+                pos: { x: frog.x, y: frog.y },
+                vel: vel,
+                color: currentBall.color,
+                colorName: currentBall.colorName,
+                isPowerup: currentBall.isPowerup,
+                powerupType: currentBall.powerupType,
+            }));
+            
+            frog.currentBall = { ...frog.nextBall };
+            frog.nextBall = generateBallWithPowerup();
+            
+            if (gameState.isFrozen) {
+                gameState.freezeShotsLeft--;
+                if (gameState.freezeShotsLeft <= 0) gameState.isFrozen = false;
+            }
+        }
+
+        function updateFireballs(timestamp) {
+            for (let i = gameState.fireballs.length - 1; i >= 0; i--) {
+                const fireball = gameState.fireballs[i];
+                fireball.update();
+                
+                if (fireball.pos.x < -50 || fireball.pos.x > canvas.width + 50 ||
+                    fireball.pos.y < -50 || fireball.pos.y > canvas.height + 50) {
+                    gameState.fireballs.splice(i, 1);
+                    continue;
+                }
+
+                let iterations = 0;
+                for (let j = 0; j < gameState.ballChain.length; j++) {
+                    iterations++;
+                    if (iterations > CONFIG.MAX_ITERATIONS) break;
+                    
+                    const ball = gameState.ballChain.getBallAt(j);
+                    const dist = distance(fireball.pos.x, fireball.pos.y, ball.pos.x, ball.pos.y);
+                    
+                    if (dist < CONFIG.BALL_DIAMETER && !fireball.collided) {
+                        fireball.collided = true;
+                        handleFireballCollision(fireball, ball, j, timestamp);
+                        gameState.fireballs.splice(i, 1);
+                        break;
+                    }
+                }
+            }
+        }
+
+        function handleFireballCollision(fireball, targetBall, insertIndex, timestamp) {
+            if (fireball.isPowerup) {
+                handlePowerupFireball(fireball, targetBall, insertIndex, timestamp);
+                return;
+            }
+
+            const newBall = new Ball({
+                id: gameState.ballChain.nextId++,
+                percent: targetBall.percent,
+                color: fireball.color,
+                colorName: fireball.colorName,
+                pos: { ...fireball.pos },
+            });
+
+            let insertPos = insertIndex + 1;
+            
+            if (insertIndex > 0) {
+                const prevBall = gameState.ballChain.getBallAt(insertIndex - 1);
+                const distToPrev = distance(fireball.pos.x, fireball.pos.y, prevBall.pos.x, prevBall.pos.y);
+                const distToCurr = distance(fireball.pos.x, fireball.pos.y, targetBall.pos.x, targetBall.pos.y);
+                insertPos = distToPrev < distToCurr ? insertIndex : insertIndex + 1;
+            }
+
+            gameState.ballChain.insertAt(insertPos, newBall);
+            newBall.startInsertAnimation(timestamp);
+            gameState.ballChain.enforceSpacing();
+            
+            checkAndEliminate(newBall, timestamp);
+        }
+
+        function handlePowerupFireball(fireball, targetBall, insertIndex, timestamp) {
+            gameState.powerupsUsed++;
+            
+            if (fireball.powerupType === 'bomb') {
+                handleBombPowerup(fireball, timestamp);
+            } else {
+                handleIcePowerup(fireball, timestamp);
+            }
+        }
+
+        function handleBombPowerup(fireball, timestamp) {
+            const bombX = fireball.pos.x;
+            const bombY = fireball.pos.y;
+            
+            createExplosionParticles(bombX, bombY);
+            
+            const ballsToRemove = [];
+            let iterations = 0;
+            for (let i = 0; i < gameState.ballChain.length; i++) {
+                iterations++;
+                if (iterations > CONFIG.MAX_ITERATIONS) break;
+                
+                const ball = gameState.ballChain.getBallAt(i);
+                if (distance(bombX, bombY, ball.pos.x, ball.pos.y) < CONFIG.BOMB_RADIUS) {
+                    ballsToRemove.push(i);
+                    createEliminateParticles(ball.pos.x, ball.pos.y, ball.color);
+                }
+            }
+            
+            const scoreGained = ballsToRemove.length * CONFIG.BOMB_SCORE;
+            gameState.score += scoreGained;
+            gameState.ballsCleared += ballsToRemove.length;
+            
+            if (scoreGained > 0) {
+                addFloatingText(bombX, bombY - 30, `+${scoreGained}`, '#ffd700');
+                updateCombo(timestamp);
+            }
+            
+            ballsToRemove.sort((a, b) => b - a);
+            ballsToRemove.forEach(idx => {
+                gameState.ballChain.removeAt(idx);
+            });
+            
+            gameState.ballChain.enforceSpacing();
+            checkWinCondition();
+        }
+
+        function handleIcePowerup(fireball, timestamp) {
+            gameState.isFrozen = true;
+            gameState.freezeEndTime = timestamp + CONFIG.ICE_DURATION;
+            gameState.freezeShotsLeft = CONFIG.ICE_SHOTS;
+            
+            createIceEffect(canvas.width / 2, canvas.height / 2);
+            addFloatingText(canvas.width / 2, 150, '❄️ 时间冻结！', '#00d2ff');
+        }
+
+        function checkAndEliminate(ball, timestamp) {
+            const ballsToEliminate = findMatchingBalls(ball);
+            
+            if (ballsToEliminate.length >= 3) {
+                eliminateBalls(ballsToEliminate, timestamp);
+            }
+        }
+
+        function findMatchingBalls(ball) {
+            const colorName = ball.colorName;
+            const result = [ball];
+            const index = gameState.ballChain.indexOf(ball);
+            
+            let i = index - 1;
+            let iterations = 0;
+            while (i >= 0 && iterations < CONFIG.MAX_ITERATIONS) {
+                iterations++;
+                const checkBall = gameState.ballChain.getBallAt(i);
+                if (checkBall.colorName === colorName && !checkBall.isPowerup) {
+                    result.unshift(checkBall);
+                    i--;
+                } else {
+                    break;
+                }
+            }
+            
+            i = index + 1;
+            iterations = 0;
+            while (i < gameState.ballChain.length && iterations < CONFIG.MAX_ITERATIONS) {
+                iterations++;
+                const checkBall = gameState.ballChain.getBallAt(i);
+                if (checkBall.colorName === colorName && !checkBall.isPowerup) {
+                    result.push(checkBall);
+                    i++;
+                } else {
+                    break;
+                }
+            }
+            
+            return result;
+        }
+
+        function eliminateBalls(balls, timestamp) {
+            updateCombo(timestamp);
+            
+            const totalScore = balls.length * 10 * gameState.combo;
+            gameState.score += totalScore;
+            gameState.ballsCleared += balls.length;
+            
+            const centerX = balls.reduce((sum, b) => sum + b.pos.x, 0) / balls.length;
+            const centerY = balls.reduce((sum, b) => sum + b.pos.y, 0) / balls.length;
+            addFloatingText(centerX, centerY - 30, `+${totalScore}`, '#ffd700');
+            
+            balls.forEach(ball => {
+                createEliminateParticles(ball.pos.x, ball.pos.y, ball.color);
+                ball.startEliminateAnimation(timestamp);
+            });
+            
+            setTimeout(() => {
+                const indices = balls.map(b => gameState.ballChain.indexOf(b)).filter(i => i >= 0).sort((a, b) => b - a);
+                indices.forEach(idx => {
+                    if (idx >= 0 && idx < gameState.ballChain.length) {
+                        gameState.ballChain.removeAt(idx);
+                    }
+                });
+                
+                gameState.ballChain.enforceSpacing();
+                checkWinCondition();
+            }, CONFIG.ELIMINATE_ANIMATION_DURATION);
+        }
+
+        function updateCombo(timestamp) {
+            gameState.combo = timestamp - gameState.lastEliminateTime < CONFIG.COMBO_TIMEOUT 
+                ? gameState.combo + 1 
+                : 1;
+            gameState.lastEliminateTime = timestamp;
+            gameState.maxCombo = Math.max(gameState.maxCombo, gameState.combo);
+        }
+
+        function checkWinCondition() {
+            if (gameState.ballChain.length === 0 && !gameState.finished) {
+                gameState.won = true;
+                endGame();
+            }
+        }
+
+        function createEliminateParticles(x, y, color) {
+            for (let i = 0; i < 15; i++) {
+                const angle = (Math.PI * 2 * i) / 15 + Math.random() * 0.5;
+                const speed = 3 + Math.random() * 5;
+                gameState.particles.push(new Particle({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    color,
+                    decay: 0.025,
+                    size: 4 + Math.random() * 4,
+                    gravity: 0.1,
+                }));
+            }
+        }
+
+        function createExplosionParticles(x, y) {
+            const colors = ['#ff6b35', '#ffd700', '#ff4500', '#ff8c00'];
+            for (let i = 0; i < 40; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 2 + Math.random() * 8;
+                gameState.particles.push(new Particle({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    decay: 0.015,
+                    size: 3 + Math.random() * 6,
+                    gravity: 0.05,
+                }));
+            }
+            for (let i = 0; i < 20; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 5 + Math.random() * 10;
+                gameState.particles.push(new Particle({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    color: '#fff',
+                    decay: 0.03,
+                    size: 2 + Math.random() * 3,
+                    gravity: 0,
+                }));
+            }
+        }
+
+        function createIceEffect(x, y) {
+            for (let i = 0; i < 50; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const dist = Math.random() * 300;
+                gameState.particles.push(new Particle({
+                    x: x + Math.cos(angle) * dist,
+                    y: y + Math.sin(angle) * dist,
+                    vx: (Math.random() - 0.5) * 2,
+                    vy: -1 - Math.random() * 2,
+                    color: Math.random() > 0.5 ? '#00d2ff' : '#ffffff',
+                    decay: 0.008,
+                    size: 2 + Math.random() * 4,
+                    gravity: 0,
+                }));
+            }
+        }
+
+        function addFloatingText(x, y, text, color) {
+            gameState.floatingTexts.push(new FloatingText({ x, y, text, color }));
+        }
+
+        function updateParticles() {
+            for (let i = gameState.particles.length - 1; i >= 0; i--) {
+                gameState.particles[i].update();
+                if (gameState.particles[i].life <= 0) {
+                    gameState.particles.splice(i, 1);
+                }
+            }
+        }
+
+        function updateFloatingTexts() {
+            for (let i = gameState.floatingTexts.length - 1; i >= 0; i--) {
+                gameState.floatingTexts[i].update();
+                if (gameState.floatingTexts[i].life <= 0) {
+                    gameState.floatingTexts.splice(i, 1);
+                }
+            }
+        }
+
+        function updateFrogRotation() {
+            const dx = gameState.mouseX - gameState.frog.x;
+            const dy = gameState.mouseY - gameState.frog.y;
+            gameState.targetAngle = Math.atan2(dy, dx) + Math.PI / 2;
+            
+            let angleDiff = gameState.targetAngle - gameState.currentAngle;
+            while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+            while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+            
+            gameState.currentAngle = lerp(
+                gameState.currentAngle,
+                gameState.currentAngle + angleDiff,
+                CONFIG.FROG_ROTATION_SPEED * 1.5
+            );
+        }
+
+        function updateSpawning(timestamp) {
+            if (gameState.isFrozen) return;
+            
+            const now = Date.now();
+            if (now - gameState.lastSpawnTime > CONFIG.SPAWN_INTERVAL) {
+                gameState.ballChain.spawnNewBall();
+                gameState.lastSpawnTime = now;
+            }
+        }
+
+        function drawBackground() {
+            if (ASSETS.bg && ASSETS.bg.width > 0) {
+                ctx.drawImage(ASSETS.bg, 0, 0, canvas.width, canvas.height);
+            } else {
+                const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+                gradient.addColorStop(0, '#1a1a2e');
+                gradient.addColorStop(1, '#16213e');
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+
+            ctx.save();
+            ctx.strokeStyle = gameState.isFrozen ? '#4fc3f7' : '#4a5568';
+            ctx.lineWidth = CONFIG.BALL_DIAMETER + 10;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.globalAlpha = 0.3;
+            
+            ctx.beginPath();
+            ctx.moveTo(820, -50);
+            ctx.lineTo(810, 335);
+            ctx.arc(490, 350, 320, 0, Math.PI, true);
+            ctx.arc(440, 350, 270, Math.PI, 0, true);
+            ctx.arc(480, 350, 230, 0, Math.PI, true);
+            ctx.arc(450, 350, 200, Math.PI, 0, true);
+            ctx.arc(480, 350, 170, 0, Math.PI, true);
+            ctx.stroke();
+
+            ctx.strokeStyle = gameState.isFrozen ? '#81d4fa' : '#718096';
+            ctx.lineWidth = CONFIG.BALL_DIAMETER + 6;
+            ctx.globalAlpha = 0.2;
+            ctx.stroke();
+            ctx.restore();
+
+            if (gameState.isFrozen) {
+                ctx.save();
+                ctx.globalAlpha = 0.15;
+                ctx.fillStyle = '#00d2ff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.restore();
+            }
+        }
+
+        function drawFrog(timestamp) {
+            const frog = gameState.frog;
+            
+            ctx.save();
+            ctx.translate(frog.x, frog.y);
+            ctx.rotate(gameState.currentAngle);
+
+            if (ASSETS.frog && ASSETS.frog.width > 0) {
+                ctx.drawImage(ASSETS.frog, -60, -60, 120, 120);
+            } else {
+                const bodyGradient = ctx.createRadialGradient(0, -10, 0, 0, 0, 60);
+                bodyGradient.addColorStop(0, '#4ade80');
+                bodyGradient.addColorStop(0.5, '#22c55e');
+                bodyGradient.addColorStop(1, '#15803d');
+                ctx.beginPath();
+                ctx.arc(0, 0, 60, 0, Math.PI * 2);
+                ctx.fillStyle = bodyGradient;
+                ctx.fill();
+                ctx.strokeStyle = '#166534';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+            }
+
+            ctx.save();
+            ctx.translate(0, 45);
+            
+            const currentBall = frog.currentBall;
+            let ballImg;
+            if (currentBall.isPowerup) {
+                ballImg = currentBall.powerupType === 'bomb' ? ASSETS.ballBomb : ASSETS.ballIce;
+            } else {
+                ballImg = ASSETS.balls[currentBall.colorName];
+            }
+
+            if (ballImg && ballImg.width > 0) {
+                ctx.drawImage(ballImg, -CONFIG.BALL_RADIUS, -CONFIG.BALL_RADIUS, CONFIG.BALL_DIAMETER, CONFIG.BALL_DIAMETER);
+            } else {
+                const ballGradient = ctx.createRadialGradient(-3, -3, 0, 0, 0, CONFIG.BALL_RADIUS);
+                if (currentBall.isPowerup) {
+                    if (currentBall.powerupType === 'bomb') {
+                        ballGradient.addColorStop(0, '#fff7ae');
+                        ballGradient.addColorStop(0.3, '#ffd700');
+                        ballGradient.addColorStop(0.7, '#ff8c00');
+                        ballGradient.addColorStop(1, '#ff4500');
+                    } else {
+                        ballGradient.addColorStop(0, '#ffffff');
+                        ballGradient.addColorStop(0.3, '#00d2ff');
+                        ballGradient.addColorStop(0.7, '#3a7bd5');
+                        ballGradient.addColorStop(1, '#0066cc');
+                    }
+                } else {
+                    ballGradient.addColorStop(0, lightenColor(currentBall.color, 40));
+                    ballGradient.addColorStop(0.5, currentBall.color);
+                    ballGradient.addColorStop(1, darkenColor(currentBall.color, 30));
+                }
+                ctx.beginPath();
+                ctx.arc(0, 0, CONFIG.BALL_RADIUS, 0, Math.PI * 2);
+                ctx.fillStyle = ballGradient;
+                ctx.fill();
+            }
+
+            if (currentBall.isPowerup) {
+                const pulse = (Math.sin(timestamp * 0.005) + 1) * 0.5;
+                const auraRadius = CONFIG.BALL_RADIUS + 8 + pulse * 6;
+                const auraGradient = ctx.createRadialGradient(0, 0, CONFIG.BALL_RADIUS, 0, 0, auraRadius);
+                if (currentBall.powerupType === 'bomb') {
+                    auraGradient.addColorStop(0, `rgba(255, 140, 0, ${0.4 * (1 - pulse)})`);
+                    auraGradient.addColorStop(1, 'rgba(255, 69, 0, 0)');
+                } else {
+                    auraGradient.addColorStop(0, `rgba(0, 210, 255, ${0.4 * (1 - pulse)})`);
+                    auraGradient.addColorStop(1, 'rgba(58, 123, 213, 0)');
+                }
+                ctx.beginPath();
+                ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
+                ctx.fillStyle = auraGradient;
+                ctx.fill();
+            }
+
+            ctx.restore();
+
+            ctx.save();
+            ctx.translate(0, -35);
+            const nextBall = frog.nextBall;
+            let nextImg;
+            if (nextBall.isPowerup) {
+                nextImg = nextBall.powerupType === 'bomb' ? ASSETS.ballBomb : ASSETS.ballIce;
+            } else {
+                nextImg = ASSETS.balls[nextBall.colorName];
+            }
+
+            if (nextImg && nextImg.width > 0) {
+                ctx.drawImage(nextImg, -9, -9, 18, 18);
+            } else {
+                const nextGradient = ctx.createRadialGradient(-2, -2, 0, 0, 0, 9);
+                if (nextBall.isPowerup) {
+                    if (nextBall.powerupType === 'bomb') {
+                        nextGradient.addColorStop(0, '#fff7ae');
+                        nextGradient.addColorStop(1, '#ff8c00');
+                    } else {
+                        nextGradient.addColorStop(0, '#ffffff');
+                        nextGradient.addColorStop(1, '#3a7bd5');
+                    }
+                } else {
+                    nextGradient.addColorStop(0, lightenColor(nextBall.color, 40));
+                    nextGradient.addColorStop(1, darkenColor(nextBall.color, 30));
+                }
+                ctx.beginPath();
+                ctx.arc(0, 0, 9, 0, Math.PI * 2);
+                ctx.fillStyle = nextGradient;
+                ctx.fill();
+            }
+            ctx.restore();
+
+            ctx.restore();
+
+            if (frog.currentBall.isPowerup) {
+                ctx.save();
+                ctx.translate(frog.x, frog.y - 80);
+                const pulse = (Math.sin(Date.now() * 0.005) + 1) * 0.5;
+                ctx.scale(1 + pulse * 0.2, 1 + pulse * 0.2);
+                ctx.font = 'bold 32px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                if (frog.currentBall.powerupType === 'bomb') {
+                    ctx.fillStyle = '#ffd700';
+                    ctx.strokeStyle = '#ff4500';
+                } else {
+                    ctx.fillStyle = '#00d2ff';
+                    ctx.strokeStyle = '#0066cc';
+                }
+                ctx.lineWidth = 3;
+                const icon = frog.currentBall.powerupType === 'bomb' ? '💣' : '❄️';
+                ctx.strokeText(icon, 0, 0);
+                ctx.fillText(icon, 0, 0);
+                ctx.restore();
+            }
+        }
+
+        function drawHUD(timestamp) {
+            ctx.save();
+            
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+            ctx.fillRect(10, 10, 200, 80);
+            ctx.strokeStyle = '#4a5568';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(10, 10, 200, 80);
+            
+            ctx.font = 'bold 28px Arial';
+            ctx.fillStyle = '#ffd700';
+            ctx.textAlign = 'left';
+            ctx.fillText(`分数: ${gameState.score}`, 25, 45);
+            
+            ctx.font = 'bold 18px Arial';
+            ctx.fillStyle = '#a0a0a0';
+            ctx.fillText(`BEST: ${gameState.highScore}`, 25, 72);
+
+            if (gameState.combo > 1) {
+                const comboAlpha = Math.max(0, 1 - (timestamp - gameState.lastEliminateTime) / CONFIG.COMBO_TIMEOUT);
+                if (comboAlpha > 0) {
+                    ctx.save();
+                    ctx.globalAlpha = comboAlpha;
+                    ctx.font = 'bold 32px Arial';
+                    ctx.fillStyle = '#ff6b6b';
+                    ctx.textAlign = 'center';
+                    const pulse = (Math.sin(timestamp * 0.01) + 1) * 0.3;
+                    ctx.setTransform(1 + pulse, 0, 0, 1 + pulse, canvas.width / 2, 100);
+                    ctx.fillText(`Combo x${gameState.combo}!`, 0, 0);
+                    ctx.restore();
+                }
+            }
+
+            if (gameState.isFrozen) {
+                const remaining = Math.max(0, gameState.freezeEndTime - timestamp);
+                const progress = remaining / CONFIG.ICE_DURATION;
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(canvas.width / 2 - 200, 10, 400, 40);
+                const barGradient = ctx.createLinearGradient(canvas.width / 2 - 190, 0, canvas.width / 2 + 190, 0);
+                barGradient.addColorStop(0, '#00d2ff');
+                barGradient.addColorStop(1, '#3a7bd5');
+                ctx.fillStyle = barGradient;
+                ctx.fillRect(canvas.width / 2 - 190, 15, 380 * progress, 30);
+                ctx.font = 'bold 16px Arial';
+                ctx.fillStyle = '#fff';
+                ctx.textAlign = 'center';
+                ctx.fillText(`❄️ 冻结中 - 剩余发射: ${gameState.freezeShotsLeft}`, canvas.width / 2, 36);
+            }
+            ctx.restore();
+        }
+
+        function endGame() {
+            gameState.finished = true;
+            gameState.isRunning = false;
+            if (gameState.score > gameState.highScore) {
+                gameState.highScore = gameState.score;
+                localStorage.setItem('zumaHighScore', gameState.score.toString());
+            }
+            showGameOverScreen();
+        }
+
+        function showGameOverScreen() {
+            document.getElementById('game-over-title').textContent = gameState.won ? '🎉 恭喜获胜！' : '游戏结束';
+            document.getElementById('final-score').textContent = gameState.score;
+            document.getElementById('balls-cleared').textContent = gameState.ballsCleared;
+            document.getElementById('powerups-used').textContent = gameState.powerupsUsed;
+            document.getElementById('max-combo').textContent = gameState.maxCombo;
+            
+            const newRecordText = document.getElementById('new-record-text');
+            if (gameState.score > 0 && gameState.score >= parseInt(localStorage.getItem('zumaHighScore') || '0')) {
+                newRecordText.classList.remove('hidden');
+            } else {
+                newRecordText.classList.add('hidden');
+            }
+            gameOverScreen.style.display = 'flex';
+        }
+
+        function gameLoop(timestamp) {
+            if (!gameState.isRunning && !gameState.finished) {
+                requestAnimationFrame(gameLoop);
+                return;
+            }
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawBackground();
+            
+            if (!gameState.finished) {
+                updateFrogRotation();
+                gameState.ballChain.update(timestamp);
+                updateFireballs(timestamp);
+                updateParticles();
+                updateFloatingTexts();
+                updateSpawning(timestamp);
+                
+                if (gameState.isFrozen && timestamp > gameState.freezeEndTime) {
+                    gameState.isFrozen = false;
+                }
+            }
+            
+            gameState.ballChain.draw(ctx, timestamp);
+            drawFrog(timestamp);
+            gameState.fireballs.forEach(f => f.draw(ctx));
+            gameState.particles.forEach(p => p.draw(ctx));
+            gameState.floatingTexts.forEach(t => t.draw(ctx));
+            drawHUD(timestamp);
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        pregenerateTrackPoints();
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            gameState.mouseX = e.clientX - rect.left;
+            gameState.mouseY = e.clientY - rect.top;
+        });
+
+        canvas.addEventListener('click', shootFireball);
+        
+        startBtn.addEventListener('click', () => {
+            startScreen.style.display = 'none';
+            initGame();
+            requestAnimationFrame(gameLoop);
+        });
+        
+        restartBtn.addEventListener('click', () => {
+            gameOverScreen.style.display = 'none';
+            initGame();
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const touch = e.touches[0];
+            gameState.mouseX = touch.clientX - rect.left;
+            gameState.mouseY = touch.clientY - rect.top;
+        });
+        
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const touch = e.touches[0];
+            shootFireball({ clientX: touch.clientX, clientY: touch.clientY });
+        });
+
+        loadAssets();
+    </script>
+</body>
+</html>
