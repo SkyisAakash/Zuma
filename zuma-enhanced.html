@@ -34,11 +34,12 @@
         const loadingStatus = document.getElementById('loading-status');
 
         const CONFIG = {
-            BALL_RADIUS: 20, BALL_DIAMETER: 40, TRACK_SPEED: 0.18, SHOOT_SPEED: 12,
+            BALL_RADIUS: 20, BALL_DIAMETER: 40, TRACK_SPEED: 0.09, SHOOT_SPEED: 12,
             FROG_ROTATION_SPEED: 0.2, COMBO_TIMEOUT: 2000,
             COLORS: ['#e74c3c', '#27ae60', '#3498db', '#f39c12'],
             BOMB_CHANCE: 0.10, ICE_CHANCE: 0.15, BOMB_RADIUS: 80, BOMB_SCORE: 15,
-            ICE_DURATION: 2500, ELIMINATE_ANIMATION_DURATION: 300, SPAWN_INTERVAL: 1200,
+            ICE_DURATION: 2500, ELIMINATE_ANIMATION_DURATION: 300, SPAWN_INTERVAL: 500,
+            BALL_SPACING: 1.5,
         };
 
         const LAYOUT = {
@@ -100,59 +101,87 @@
             if (type === 'frog') {
                 c.width = 120; c.height = 120;
                 const cx = 60, cy = 60;
-                const bodyGrad = ctx.createRadialGradient(cx, cy - 5, 0, cx, cy, 55);
-                bodyGrad.addColorStop(0, '#8fbc8f'); bodyGrad.addColorStop(0.3, '#6b8e6b');
-                bodyGrad.addColorStop(0.6, '#556b55'); bodyGrad.addColorStop(1, '#3d4f3d');
+                const bodyGrad = ctx.createRadialGradient(cx - 10, cy - 15, 0, cx, cy, 55);
+                bodyGrad.addColorStop(0, '#b8c8d0');
+                bodyGrad.addColorStop(0.2, '#9aa8b0');
+                bodyGrad.addColorStop(0.4, '#7a8890');
+                bodyGrad.addColorStop(0.6, '#5a6870');
+                bodyGrad.addColorStop(0.8, '#4a5860');
+                bodyGrad.addColorStop(1, '#3a4850');
                 ctx.fillStyle = bodyGrad; ctx.beginPath(); ctx.arc(cx, cy, 50, 0, Math.PI * 2); ctx.fill();
-                ctx.strokeStyle = '#2d3d2d'; ctx.lineWidth = 3; ctx.stroke();
+                ctx.strokeStyle = '#2a3840'; ctx.lineWidth = 3; ctx.stroke();
                 
-                ctx.strokeStyle = 'rgba(45, 61, 45, 0.6)'; ctx.lineWidth = 1.5;
-                for (let i = 0; i < 5; i++) {
-                    const angle = -Math.PI/2 + (i - 2) * 0.4;
+                ctx.strokeStyle = 'rgba(42, 56, 64, 0.5)'; ctx.lineWidth = 2;
+                for (let i = 0; i < 6; i++) {
+                    const angle = -Math.PI/2 + (i - 2.5) * 0.5;
                     ctx.beginPath();
                     for (let j = 0; j <= 6; j++) {
                         const t = j / 6;
-                        const r = 15 + 30 * t;
-                        const wiggle = Math.sin(t * Math.PI * 3) * 3;
-                        const x = cx + Math.cos(angle + wiggle * 0.02) * r;
-                        const y = cy + Math.sin(angle + wiggle * 0.02) * r;
+                        const r = 18 + 28 * t;
+                        const wiggle = Math.sin(t * Math.PI * 2) * 4;
+                        const x = cx + Math.cos(angle + wiggle * 0.025) * r;
+                        const y = cy + Math.sin(angle + wiggle * 0.025) * r;
                         if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
                     }
                     ctx.stroke();
                 }
                 
-                ctx.fillStyle = '#4a5a4a';
-                for (let i = 0; i < 8; i++) {
-                    const angle = (i / 8) * Math.PI * 2;
-                    const r = 30 + (i % 2) * 8;
+                ctx.fillStyle = 'rgba(60, 70, 80, 0.8)';
+                ctx.strokeStyle = 'rgba(40, 50, 60, 0.9)'; ctx.lineWidth = 1;
+                for (let i = 0; i < 10; i++) {
+                    const angle = (i / 10) * Math.PI * 2;
+                    const r = 28 + (i % 2) * 10;
                     ctx.beginPath();
-                    ctx.ellipse(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r, 6, 4, angle, 0, Math.PI * 2);
-                    ctx.fill();
+                    ctx.ellipse(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r, 7, 5, angle, 0, Math.PI * 2);
+                    ctx.fill(); ctx.stroke();
                 }
                 
-                const eyeOffsetX = 20, eyeOffsetY = -18;
+                ctx.strokeStyle = 'rgba(200, 210, 220, 0.3)'; ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(cx - 8, cy - 20, 25, -Math.PI * 0.8, -Math.PI * 0.2);
+                ctx.stroke();
+                
+                const eyeOffsetX = 22, eyeOffsetY = -20;
                 ctx.fillStyle = '#1a1a2e';
                 ctx.beginPath();
-                ctx.ellipse(cx - eyeOffsetX, cy + eyeOffsetY, 12, 8, -0.2, 0, Math.PI * 2);
-                ctx.ellipse(cx + eyeOffsetX, cy + eyeOffsetY, 12, 8, 0.2, 0, Math.PI * 2);
+                ctx.ellipse(cx - eyeOffsetX, cy + eyeOffsetY, 14, 10, -0.2, 0, Math.PI * 2);
+                ctx.ellipse(cx + eyeOffsetX, cy + eyeOffsetY, 14, 10, 0.2, 0, Math.PI * 2);
                 ctx.fill();
+                ctx.strokeStyle = '#0a0a1a'; ctx.lineWidth = 2;
+                ctx.stroke();
                 
-                ctx.fillStyle = '#ffcc00';
+                ctx.fillStyle = '#ffd700';
                 ctx.beginPath();
-                ctx.arc(cx - eyeOffsetX, cy + eyeOffsetY, 7, 0, Math.PI * 2);
-                ctx.arc(cx + eyeOffsetX, cy + eyeOffsetY, 7, 0, Math.PI * 2);
+                ctx.arc(cx - eyeOffsetX, cy + eyeOffsetY, 8, 0, Math.PI * 2);
+                ctx.arc(cx + eyeOffsetX, cy + eyeOffsetY, 8, 0, Math.PI * 2);
                 ctx.fill();
+                ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 1.5;
+                ctx.stroke();
                 
                 ctx.fillStyle = '#000';
                 ctx.beginPath();
-                ctx.arc(cx - eyeOffsetX - 1, cy + eyeOffsetY - 1, 3.5, 0, Math.PI * 2);
-                ctx.arc(cx + eyeOffsetX + 1, cy + eyeOffsetY - 1, 3.5, 0, Math.PI * 2);
+                ctx.arc(cx - eyeOffsetX - 1, cy + eyeOffsetY - 2, 4, 0, Math.PI * 2);
+                ctx.arc(cx + eyeOffsetX + 1, cy + eyeOffsetY - 2, 4, 0, Math.PI * 2);
                 ctx.fill();
                 
-                ctx.fillStyle = '#2d3d2d';
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
                 ctx.beginPath();
-                ctx.ellipse(cx, cy + 28, 18, 12, 0, 0, Math.PI * 2);
+                ctx.arc(cx - eyeOffsetX + 2, cy + eyeOffsetY - 2, 1.5, 0, Math.PI * 2);
+                ctx.arc(cx + eyeOffsetX + 4, cy + eyeOffsetY - 2, 1.5, 0, Math.PI * 2);
                 ctx.fill();
+                
+                ctx.fillStyle = '#2a3840';
+                ctx.beginPath();
+                ctx.ellipse(cx, cy + 30, 20, 14, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#1a2830'; ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                ctx.fillStyle = 'rgba(200, 210, 220, 0.2)';
+                ctx.beginPath();
+                ctx.ellipse(cx - 15, cy - 10, 10, 6, -0.3, 0, Math.PI * 2);
+                ctx.fill();
+                
                 return c;
             }
             
@@ -493,22 +522,18 @@
                 gameOver: false, gameWon: false, showGameOver: false,
                 showStartScreen: false, lastSpawnTime: Date.now(),
             };
-            const ballData = generateBallData();
-            gameState.balls.push(new Ball({
-                pathIndex: -5, colorIndex: ballData.colorIndex,
-                isPowerup: ballData.isPowerup, powerupType: ballData.powerupType,
-            }));
             requestAnimationFrame(gameLoop);
         }
 
         function spawnNewBall() {
             const ballData = generateBallData();
-            let minPathIndex = 0;
+            let pathIndex = -CONFIG.BALL_SPACING;
             if (gameState.balls.length > 0) {
-                minPathIndex = Math.min(...gameState.balls.map(b => b.pathIndex));
+                const firstBall = gameState.balls[0];
+                pathIndex = firstBall.pathIndex - CONFIG.BALL_SPACING;
             }
             gameState.balls.unshift(new Ball({
-                pathIndex: minPathIndex - 1.8, colorIndex: ballData.colorIndex,
+                pathIndex: pathIndex, colorIndex: ballData.colorIndex,
                 isPowerup: ballData.isPowerup, powerupType: ballData.powerupType,
             }));
         }
@@ -585,9 +610,8 @@
                 const prevBall = gameState.balls[i - 1];
                 const currBall = gameState.balls[i];
                 const dist = currBall.pathIndex - prevBall.pathIndex;
-                const targetDist = 1.8;
-                if (Math.abs(dist - targetDist) > 0.1) {
-                    currBall.pathIndex = prevBall.pathIndex + targetDist;
+                if (Math.abs(dist - CONFIG.BALL_SPACING) > 0.05) {
+                    currBall.pathIndex = prevBall.pathIndex + CONFIG.BALL_SPACING;
                     currBall.updatePosition();
                 }
             }
@@ -769,10 +793,9 @@
                 for (let i = 1; i < gameState.balls.length; i++) {
                     const prevBall = gameState.balls[i - 1];
                     const currBall = gameState.balls[i];
-                    const targetDist = 1.8;
                     const actualDist = currBall.pathIndex - prevBall.pathIndex;
-                    if (Math.abs(actualDist - targetDist) > 0.01) {
-                        currBall.pathIndex = prevBall.pathIndex + targetDist;
+                    if (Math.abs(actualDist - CONFIG.BALL_SPACING) > 0.01) {
+                        currBall.pathIndex = prevBall.pathIndex + CONFIG.BALL_SPACING;
                     }
                     currBall.update(timestamp);
                 }
@@ -1111,17 +1134,18 @@
             if (gameState.isFrozen) {
                 const remaining = Math.max(0, gameState.freezeEndTime - timestamp);
                 const progress = remaining / CONFIG.ICE_DURATION;
+                const freezeBarX = hudX + 175;
                 ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-                ctx.fillRect(LAYOUT.CENTER_X - 100, 10, 200, 35);
-                const barGrad = ctx.createLinearGradient(LAYOUT.CENTER_X - 95, 0, LAYOUT.CENTER_X + 95, 0);
+                ctx.fillRect(freezeBarX, 10, 180, 35);
+                const barGrad = ctx.createLinearGradient(freezeBarX + 5, 0, freezeBarX + 175, 0);
                 barGrad.addColorStop(0, '#00d2ff');
                 barGrad.addColorStop(1, '#3a7bd5');
                 ctx.fillStyle = barGrad;
-                ctx.fillRect(LAYOUT.CENTER_X - 95, 15, 190 * progress, 25);
+                ctx.fillRect(freezeBarX + 5, 15, 170 * progress, 25);
                 ctx.font = 'bold 14px Arial';
                 ctx.fillStyle = '#fff';
                 ctx.textAlign = 'center';
-                ctx.fillText(`❄️ 冻结中`, LAYOUT.CENTER_X, 32);
+                ctx.fillText(`❄️ 冻结中`, freezeBarX + 90, 32);
             }
             ctx.restore();
         }
